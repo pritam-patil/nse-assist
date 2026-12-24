@@ -244,10 +244,16 @@ def check_source_integrity():
         init_db(conn)
         # Blended *basis*, not blended label. Two sources that share an adjustment
         # basis are comparable and may sit in one date; two bases are not.
+        from src.backtest import BENCHMARK_SYMBOL
         from src.ingest import SOURCE_BASIS
 
+        # The index is its own series, adjusted by design and never blended into a
+        # stock's: counting it flagged every date it shared with raw bhavcopy bars.
         by_date = {}
-        for row in conn.execute("SELECT date, source, COUNT(*) n FROM prices GROUP BY date, source"):
+        for row in conn.execute(
+            "SELECT date, source, COUNT(*) n FROM prices WHERE symbol != ? "
+            "GROUP BY date, source", (BENCHMARK_SYMBOL,)
+        ):
             by_date.setdefault(row["date"], set()).add(SOURCE_BASIS.get(row["source"], "unknown"))
         mixed = sorted((d for d, bases in by_date.items() if len(bases) > 1), reverse=True)
         if mixed:
