@@ -136,15 +136,17 @@ KNOWN_DISCONTINUITIES = (
      "sell-off, but that is an assumption, not a verification"),
     ("ADANIENT", "2023-02-02", "unreviewed",
      "not yet checked — consecutive with the 2023-02-01 entry, same caveat"),
-    ("INDUSINDBK", "2025-03-11", "unreviewed", "not yet checked against bhavcopy"),
     ("TMPV", "2025-10-14", "unreviewed",
      "not yet checked — TMPV was created by the Tata Motors demerger, so a "
      "structural break is plausible here, but plausible is not verified"),
-    ("RECLTD", "2024-06-04", "unreviewed", "not yet checked against bhavcopy"),
+    ("HINDZINC", "2024-05-21", "real move",
+     "raw bhavcopy closes 590.20 (05-17), 619.70 (05-18), 741.30 (05-21), no split or "
+     "bonus. Reads as one +26% move because yfinance lacks the Saturday special "
+     "session of 05-18. Verified against bhavcopy 2026-12-24."),
 )
 
 KNOWN_DISCONTINUITY_KEYS = frozenset((s, d) for s, d, _, _ in KNOWN_DISCONTINUITIES)
-DISCONTINUITIES_REVIEWED_ON = "2026-08-02"
+DISCONTINUITIES_REVIEWED_ON = "2026-12-24"
 
 
 def unreviewed_jumps(conn=None, symbols=None):

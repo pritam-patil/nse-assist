@@ -16,8 +16,9 @@ The quieter the failure, the more it needs a clock. These are the clocks.
 
 import unittest
 from datetime import date
+from unittest import mock
 
-from src import costs, holidays_2026 as calendar, universe, verify_data
+from src import costs, holidays_2026 as calendar, news, universe, verify_data
 
 
 class CalendarExpiryTestCase(unittest.TestCase):
@@ -44,6 +45,12 @@ class CalendarExpiryTestCase(unittest.TestCase):
 
 
 class UniverseSnapshotTestCase(unittest.TestCase):
+    def setUp(self):
+        # Pinned: these test the clock, and must not need editing at every refresh.
+        patcher = mock.patch.object(universe, "SNAPSHOT_DATE", date(2026, 8, 2))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_silent_before_the_next_reconstitution(self):
         self.assertIsNone(universe.snapshot_warning(date(2026, 8, 30)))
 
@@ -56,8 +63,17 @@ class UniverseSnapshotTestCase(unittest.TestCase):
         """Two years of silence should not read the same as one missed season."""
         self.assertIn("3 NIFTY 100", universe.snapshot_warning(date(2027, 10, 1)))
 
+
+class UniverseListTestCase(unittest.TestCase):
     def test_the_snapshot_date_is_not_in_the_future(self):
         self.assertLessEqual(universe.SNAPSHOT_DATE, date.today())
+
+    def test_the_committed_list_is_well_formed(self):
+        self.assertEqual(universe.assert_consistent(), "100 symbols")
+        self.assertEqual(len(universe.NIFTY_50), 50)
+
+    def test_no_news_name_is_left_on_a_symbol_that_exited(self):
+        news.assert_consistent()
 
 
 class CostRatesTestCase(unittest.TestCase):

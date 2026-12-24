@@ -8,22 +8,25 @@ deterministic and offline-testable.
 Symbols are NSE trading symbols (the same strings NSE's own bhavcopy uses).
 ingest.py appends the ".NS" suffix Yahoo needs; nothing else should.
 
-SNAPSHOT DATE: 2026-08-02. NSE reconstitutes the index semi-annually (March and
+SNAPSHOT DATE: 2026-12-24. NSE reconstitutes the index semi-annually (March and
 September). To refresh, diff against the constituent list published at
 https://www.niftyindices.com/indices/equity/broad-based-indices/nifty-100 and
 update this tuple in a single commit.
 
 Every symbol below was verified to resolve on the price feed on the snapshot date.
-Three corrections came out of that check, and they are the kind that recur:
+Ticker changes found while keeping this list, and they are the kind that recur:
 
   TATAMOTORS  demerged into TMPV (passenger vehicles) and TMCV (commercial, which
               retains the "Tata Motors Limited" name). Both are carried here.
   UNITDSPTS   United Spirits trades as UNITDSPR.
-  LTIM        LTIMindtree no longer resolves on the feed at all; dropped rather
-              than carried as a symbol that 404s every morning.
+  LTIM        LTIMindtree trades as LTM. Missed in August, when LTIM stopped
+              resolving and was dropped instead of looked up by ISIN.
+  ICICIPRULI  renamed ICICILIFE on 2026-10-23. Its bars stopped that day and
+              nothing failed. Outside the index as of this snapshot.
 
 So: when a symbol starts failing in ingest, suspect a corporate action before
-suspecting the feed, and confirm against niftyindices rather than guessing.
+suspecting the feed, and confirm against niftyindices rather than guessing. An
+ISIN survives a rename; NSE's daily bhavcopy lists one beside every symbol.
 """
 
 from datetime import date
@@ -40,6 +43,7 @@ NIFTY_50 = (
     "BAJFINANCE",
     "BEL",
     "BHARTIARTL",
+    "BSE",
     "CIPLA",
     "COALINDIA",
     "DRREDDY",
@@ -49,11 +53,10 @@ NIFTY_50 = (
     "HCLTECH",
     "HDFCBANK",
     "HDFCLIFE",
-    "HEROMOTOCO",
     "HINDALCO",
     "HINDUNILVR",
     "ICICIBANK",
-    "INDUSINDBK",
+    "INDIGO",
     "INFY",
     "ITC",
     "JIOFIN",
@@ -62,6 +65,7 @@ NIFTY_50 = (
     "LT",
     "M&M",
     "MARUTI",
+    "MAXHEALTH",
     "NESTLEIND",
     "NTPC",
     "ONGC",
@@ -79,7 +83,6 @@ NIFTY_50 = (
     "TMPV",
     "TRENT",
     "ULTRACEMCO",
-    "WIPRO",
 )
 
 # The other half of the NIFTY 100 (broadly the NIFTY Next 50).
@@ -97,42 +100,42 @@ NIFTY_NEXT_50 = (
     "CANBK",
     "CGPOWER",
     "CHOLAFIN",
-    "DABUR",
+    "CUMMINSIND",
     "DIVISLAB",
     "DLF",
     "DMART",
+    "ENRIN",
     "GAIL",
     "GODREJCP",
     "HAL",
-    "HAVELLS",
+    "HDFCAMC",
+    "HINDZINC",
     "HYUNDAI",
-    "ICICIGI",
-    "ICICIPRULI",
-    "INDHOTEL",
-    "INDIGO",
+    "IDEA",
     "IOC",
     "IRFC",
     "JINDALSTEL",
-    "JSWENERGY",
-    "LICI",
-    "LODHA",
+    "LTM",
     "MAZDOCK",
     "MOTHERSON",
-    "NAUKRI",
+    "MUTHOOTFIN",
     "PFC",
     "PIDILITIND",
     "PNB",
-    "RECLTD",
-    "SHREECEM",
+    "POLYCAB",
+    "POWERINDIA",
     "SIEMENS",
-    "SWIGGY",
+    "SOLARINDS",
+    "TATACAP",
     "TATAPOWER",
     "TMCV",
     "TORNTPHARM",
     "TVSMOTOR",
-    "UNITDSPR",
+    "UNIONBANK",
+    "VAML",
     "VBL",
     "VEDL",
+    "WIPRO",
     "ZYDUSLIFE",
 )
 
@@ -150,7 +153,7 @@ YAHOO_SUFFIX = ".NS"
 # reconstitutes in. A stale universe is the quietest failure in the repo: nothing
 # errors, the scan simply looks at last season's index — missing whatever entered
 # and carrying whatever left, both invisibly.
-SNAPSHOT_DATE = date(2026, 8, 2)
+SNAPSHOT_DATE = date(2026, 12, 24)
 RECONSTITUTION_MONTHS = (3, 9)   # March and September, semi-annual
 
 
