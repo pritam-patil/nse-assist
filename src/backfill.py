@@ -20,7 +20,8 @@ edge. Adjustment factors are 1.0 until a corporate action, so the raw bars daily
 ingest writes are correct as written; they go stale only when a universe member
 splits, at which point the adjusted history and the raw tail meet at a cliff.
 symbols_needing_readjustment() finds exactly those symbols, and re-running this
-stage repairs them.
+stage repairs them — including the sessions yfinance lacks, which ingest recovered
+from bhavcopy at a ratio the new action has just made wrong (rebuild_gap_bars).
 
 Resumable per symbol. A symbol whose stored history already reaches back far
 enough is skipped, so a run interrupted at symbol 60 continues from there instead
@@ -33,7 +34,10 @@ from datetime import date, datetime, timedelta, timezone
 
 from src import universe
 from src.db import get_connection, init_db
-from src.ingest import SOURCE_ADJUSTED, is_phantom, store_bars
+from src.ingest import (
+    PAUSE_BETWEEN_DAYS_SECONDS, SOURCE_ADJUSTED, SOURCE_BHAVCOPY_ADJUSTED, fill_session,
+    is_phantom, nse_session, store_bars,
+)
 
 # Re-exported for callers that think of it as this module's output. The constant
 # lives in ingest.py because store_bars() has to rank it. Distinct from
@@ -184,6 +188,39 @@ def fetch_adjusted(symbols, start, end):
     return out
 
 
+def rebuild_gap_bars(conn, symbols):
+    """Re-scales the bars yfinance could not re-adjust. Returns (stored, failures).
+
+    A session yfinance lacks was filled from bhavcopy at the adjusted/raw ratio of
+    the day it was filled. Re-adjusting the history around it leaves that bar on the
+    old ratio: TECHM's 1:1 bonus (2026-11-30) put a +99% spike on 2026-02-01.
+    fill_session() re-measures the ratio against the fresh neighbour and overwrites
+    in place, so a failed fetch leaves the old bar rather than a hole.
+    """
+    stale = {}
+    for row in conn.execute(
+        "SELECT date, symbol FROM prices WHERE source = ? "
+        f"AND symbol IN ({','.join('?' * len(symbols))}) ORDER BY date",
+        [SOURCE_BHAVCOPY_ADJUSTED, *symbols],
+    ):
+        stale.setdefault(row["date"], []).append(row["symbol"])
+    if not stale:
+        return 0, []
+
+    session = nse_session()
+    stored, failures = 0, []
+    for day, names in stale.items():
+        try:
+            written, skipped = fill_session(conn, date.fromisoformat(day), names, session=session)
+            stored += written
+            if skipped:
+                failures.append(f"{day}: no ratio for {', '.join(skipped[:5])}")
+        except Exception as exc:
+            failures.append(f"{day}: {exc}")
+        time.sleep(PAUSE_BETWEEN_DAYS_SECONDS)
+    return stored, failures
+
+
 def _round(value):
     try:
         value = float(value)
@@ -260,6 +297,11 @@ def run(dry_run=False, symbols=None, force=False, **kwargs):
             if index < len(batches):
                 time.sleep(PAUSE_BETWEEN_BATCHES_SECONDS)
 
+        gap_failures = []
+        if stored:  # zero on a dry run, or when every batch failed
+            rebuilt, gap_failures = rebuild_gap_bars(conn, pending)
+            stored += rebuilt
+
         by_source = dict(conn.execute("SELECT source, COUNT(*) FROM prices GROUP BY source").fetchall())
         print(f"[backfill] {stored:,} bar(s) written; table by source: {by_source}")
 
@@ -276,6 +318,11 @@ def run(dry_run=False, symbols=None, force=False, **kwargs):
             print(f"[backfill] {len(failures)} batch(es) failed: {'; '.join(failures[:3])}")
             if stored == 0:
                 raise RuntimeError(f"every batch failed: {failures[0]}")
+        if gap_failures:
+            raise RuntimeError(
+                f"history stored, but {len(gap_failures)} gap session(s) are still on the "
+                f"old adjustment — re-run with --force: {'; '.join(gap_failures[:3])}"
+            )
         return stored
     finally:
         conn.close()

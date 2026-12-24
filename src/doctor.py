@@ -321,8 +321,8 @@ def check_discontinuities():
         detail = ", ".join(f"{s} {d} {c:+.0%}" for s, d, c in unreviewed[:4])
         raise RuntimeError(
             f"{len(unreviewed)} unreviewed discontinuity(ies): {detail}. "
-            f"Check against bhavcopy, then record the finding in "
-            f"verify_data.KNOWN_DISCONTINUITIES"
+            f"If NSE lists a split or bonus, repair with --stage backfill --force; "
+            f"otherwise record the finding in verify_data.KNOWN_DISCONTINUITIES"
         )
     pending = sum(1 for _, _, status, _ in verify_data.KNOWN_DISCONTINUITIES
                   if status == "unreviewed")

@@ -843,9 +843,9 @@ in one day; two bases may not.
 **After a split, date coverage cannot tell you a symbol needs re-adjusting.** It
 still has every date; only the basis went stale, and the sole symptom is a cliff
 where adjusted history meets the raw tail.
-`backfill.symbols_needing_readjustment()` finds those, so an ordinary run
-self-repairs. `--force` re-adjusts everything, which a change to the ranking itself
-requires.
+`backfill.symbols_needing_readjustment()` finds those. Repair with `--force`, which
+re-adjusts everything: fixing one symbol alone would mix bases within a date. The
+sessions yfinance lacks are re-scaled from bhavcopy in the same run.
 
 ### AMFI NAVAll.txt — the required fund source
 
@@ -945,14 +945,24 @@ Replace `src/holidays_2026.py` with the list from
 
 A within-basis price cliff that is not on the acknowledgement list. **Nothing in
 the data distinguishes a real crash from a broken provider adjustment** — both are
-a large close-to-close gap with the same source on either side. Only a human
-comparing against the exchange's record can say which.
+a large close-to-close gap on one adjustment basis. Only a human comparing against
+the exchange's record can say which.
 
 ```bash
 python main.py --stage verify-data
 ```
 
-Then record the finding in `verify_data.KNOWN_DISCONTINUITIES` with an honest
+**If NSE lists a split or bonus on that date, repair it — do not acknowledge it.**
+The history is on the wrong scale, and an entry in the list would only hide that:
+
+```bash
+python main.py --stage backfill --force
+```
+
+`--force` because repairing one symbol puts its adjusted bars beside everyone
+else's raw ones, which the integrity check rightly fails as blended dates.
+
+Otherwise record the finding in `verify_data.KNOWN_DISCONTINUITIES` with an honest
 status. Entries default to `unreviewed` and say so in their note; an unverified
 guess recorded as a finding is worse than an open question, because it stops
 anyone looking again. Seven are listed as of 2026-08-02, **five still unverified**.
