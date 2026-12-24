@@ -152,7 +152,9 @@ def unreviewed_jumps(conn=None, symbols=None):
 
     Cheap enough for the doctor stage: one query, no network. Seam jumps are left
     to check_source_integrity — a jump *across* an adjustment basis is an artefact
-    by definition and needs no human to classify it.
+    by definition and needs no human to classify it. Compared on basis, as that
+    check does, not on label: yfinance-adj to bhavcopy-adj is one basis, and
+    skipping it here left it to a check that never looks at it.
     """
     symbols = tuple(symbols or universe.UNIVERSE)
     owns_conn = conn is None
@@ -163,7 +165,7 @@ def unreviewed_jumps(conn=None, symbols=None):
         out = []
         for symbol, bars in sorted(series.items()):
             for day, change, before, after in find_jumps(bars):
-                if before != after:
+                if SOURCE_BASIS.get(before) != SOURCE_BASIS.get(after):
                     continue  # a seam jump; check_source_integrity owns that one
                 if (symbol, day) not in KNOWN_DISCONTINUITY_KEYS:
                     out.append((symbol, day, change))
