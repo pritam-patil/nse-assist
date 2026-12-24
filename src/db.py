@@ -75,6 +75,18 @@ CREATE TABLE IF NOT EXISTS paper_trades (
 )
 """
 
+# Splits and bonuses, for symbols the paper ledger held or was about to enter. Stored
+# because a trade outlives the night its split was fetched, and a later failed fetch
+# must not forget it. `factor` is shares after per share before.
+_CORPORATE_ACTIONS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS corporate_actions (
+    symbol TEXT NOT NULL,
+    ex_date TEXT NOT NULL,
+    factor REAL NOT NULL,
+    PRIMARY KEY (symbol, ex_date)
+)
+"""
+
 _FUND_NAVS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS fund_navs (
     scheme_code TEXT NOT NULL,
@@ -177,7 +189,7 @@ _INDEXES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_news_sentiment_signal ON news_sentiment (signal_id)",
 )
 
-TABLES = ("prices", "signals", "paper_trades", "fund_navs", "fund_metrics",
+TABLES = ("prices", "signals", "paper_trades", "corporate_actions", "fund_navs", "fund_metrics",
           "news_sentiment", "app_state", "runs")
 
 
@@ -207,6 +219,7 @@ def init_db(conn=None, db_path=None):
         conn.execute(_PRICES_SCHEMA)
         conn.execute(_SIGNALS_SCHEMA)
         conn.execute(_PAPER_TRADES_SCHEMA)
+        conn.execute(_CORPORATE_ACTIONS_SCHEMA)
         conn.execute(_FUND_NAVS_SCHEMA)
         conn.execute(_FUND_METRICS_SCHEMA)
         conn.execute(_NEWS_SENTIMENT_SCHEMA)
