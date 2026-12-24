@@ -14,7 +14,7 @@ defects that are cheap to detect and expensive to miss:
 
 Sessions are derived from the data rather than from a holiday calendar: a date is
 a session when a large share of the universe has a bar on it. That works across
-every year in the table, whereas src/holidays_2026.py covers one year — and it
+every year in the table, whereas src/holidays_2026.py covers only two — and it
 also means a market-wide outage registers as one missing session for everyone
 rather than as 100 separate per-symbol gaps.
 
