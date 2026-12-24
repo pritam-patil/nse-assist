@@ -326,6 +326,25 @@ def compute_as_of(bars, as_of):
     return compute(bars_as_of(bars, as_of))
 
 
+# --- the market's trend -------------------------------------------------------
+
+# The index, stored in `prices` beside the stocks. backtest.BENCHMARK_SYMBOL is this.
+INDEX_SYMBOL = "NIFTY50"
+
+
+def index_above_sma(index_bars, as_of, period):
+    """Is the index close strictly above its `period`-session average, as of `as_of`?
+
+    Point in time through bars_as_of(): a date with no index bar of its own uses
+    the latest one before it, never one after. None when fewer than `period`
+    closes exist — not an uptrend, and the caller must treat it as "do not fire".
+    """
+    closes = [b["close"] for b in bars_as_of(index_bars, as_of) if b["close"] is not None]
+    if len(closes) < period:
+        return None
+    return closes[-1] > sma(closes, period)
+
+
 # --- tidy frame, cached per date ----------------------------------------------
 
 # Process-local, bounded, keyed by (as_of, symbols). Purely a within-run optimisation

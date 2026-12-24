@@ -304,6 +304,45 @@ class PointInTimeTestCase(unittest.TestCase):
         as_text = features.compute_for(self.conn, SYMBOL, as_of=self.as_of)
         self.assertEqual(as_date, as_text)
 
+    # --- the index trend (docs/trend-filter-test-plan.md) ---
+
+    def _index_trend(self):
+        self._insert(self.bars, symbol=features.INDEX_SYMBOL)
+        index_bars = features.load_bars(self.conn, features.INDEX_SYMBOL)
+        return [features.index_above_sma(index_bars, self.bars[i]["date"], 200)
+                for i in range(SPLIT_INDEX - 40, SPLIT_INDEX + 1)]
+
+    def test_corrupting_the_index_future_changes_no_trend_reading(self):
+        """Downward on purpose: the fixture is in an uptrend, so a reader that
+        peeked at a 10x-lower future would flip to False."""
+        before = self._index_trend()
+        self.assertIn(True, before, "fixture must be in an uptrend for this to bite")
+        self._corrupt_after(self.as_of, factor=0.1)
+        self.assertEqual(before, self._index_trend())
+
+    def test_the_walkforward_scan_ignores_index_bars_after_as_of(self):
+        """Stage level: firings up to D, filtered rule included, do not move when
+        the index after D is wrong."""
+        from src import walkforward
+
+        self._insert(self.bars, symbol=features.INDEX_SYMBOL)
+        stocks = {SYMBOL: features.bars_as_of(self.bars, self.as_of)}
+
+        def scan():
+            index_bars = features.load_bars(self.conn, features.INDEX_SYMBOL)
+            features.clear_cache()
+            return [(f["date"], f["rule"], f["_features"]["index_trend_up"])
+                    for f in walkforward.scan_with_features(stocks, index_bars=index_bars)]
+
+        before = scan()
+        self._corrupt_after(self.as_of, factor=0.1)
+        self.assertEqual(before, scan())
+
+    def test_the_index_trend_needs_a_full_window(self):
+        short = self.bars[:199]
+        self.assertIsNone(features.index_above_sma(short, short[-1]["date"], 200))
+        self.assertIsNotNone(features.index_above_sma(self.bars[:200], self.bars[199]["date"], 200))
+
 
 class FeatureCorrectnessTestCase(unittest.TestCase):
     """The point-in-time tests compare runs against each other, so they would pass

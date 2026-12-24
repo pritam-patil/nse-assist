@@ -57,7 +57,7 @@ EXIT_TIME = "time"
 # The index, stored alongside the stocks. Every query filters by universe
 # membership, so it never leaks into a scan; keeping it in `prices` makes the
 # baseline as offline and reproducible as everything else.
-BENCHMARK_SYMBOL = "NIFTY50"
+BENCHMARK_SYMBOL = features.INDEX_SYMBOL
 BENCHMARK_TICKER = "^NSEI"
 
 

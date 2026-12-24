@@ -48,7 +48,7 @@ years is an anecdote.
 import argparse
 from datetime import date
 
-from src import backtest, features, signals, universe
+from src import backtest, features, rules_config, signals, universe
 from src.db import get_connection, init_db
 
 # scale = noise tolerance, ratio = payoff geometry. See the docstring.
@@ -224,7 +224,9 @@ def evaluate(conn, symbols=None):
         for symbol, bars in backtest.load_universe_bars(conn, symbols).items()
         if len(bars) >= features.MIN_BARS + 2
     }
-    firings = scan_with_features(bars_by_symbol)
+    backtest.ensure_benchmark(conn)
+    index_bars = features.load_bars(conn, features.INDEX_SYMBOL)
+    firings = scan_with_features(bars_by_symbol, index_bars=index_bars)
     if not firings:
         raise RuntimeError("no rule fired anywhere in history")
 
@@ -258,20 +260,28 @@ def evaluate(conn, symbols=None):
     return results, folds, bars_by_symbol
 
 
-def scan_with_features(bars_by_symbol, warmup=None):
+def scan_with_features(bars_by_symbol, warmup=None, index_bars=None):
     """Every firing, carrying the feature snapshot its levels are derived from.
 
     backtest.scan_history() bakes levels in at the config geometry; the grid needs
     to re-derive them per cell, so the features come along for the ride.
+
+    `index_bars` feeds the market-trend reading momentum_trend_filtered needs.
+    Without it that rule never fires, and every other rule is unaffected.
     """
     warmup = warmup or features.MIN_BARS
     firings = []
+    trend = {}   # per date, not per symbol-date: the index reading is shared
     for symbol, bars in bars_by_symbol.items():
         for index in range(warmup, len(bars)):
             as_of = bars[index]["date"]
             computed = features.compute_as_of(bars, as_of)
             if computed is None:
                 continue
+            if as_of not in trend:
+                trend[as_of] = features.index_above_sma(
+                    index_bars or [], as_of, rules_config.MOMENTUM_TREND_INDEX_SMA)
+            computed["index_trend_up"] = trend[as_of]
             for rule, direction in signals.evaluate(computed, rules=tuple(signals.RULES)):
                 firings.append({
                     "symbol": symbol, "rule": rule, "direction": direction,
@@ -326,6 +336,8 @@ def verdicts(conn, results):
         out[rule] = {
             "verdict": verdict, "why": why, "combined": combined,
             "windows_positive": len(positive), "windows_judged": len(judged),
+            # Every fold, judged or not — the trend-filter plan's stricter majority.
+            "windows_total": len(folds),
             "strategy_return": strategy_return, "index_return": index_return,
             "expectancy": combined["expectancy"],
         }
@@ -362,6 +374,9 @@ def report(results, folds, judgements):
               f"return {judgement['strategy_return']:+.1%}"
               + (f" vs index {judgement['index_return']:+.1%}"
                  if judgement["index_return"] is not None else ""))
+        print(f"  windows positive: {judgement['windows_positive']}/"
+              f"{judgement['windows_judged']} judged, {judgement['windows_positive']}/"
+              f"{judgement['windows_total']} of all folds")
         print(f"  VERDICT: {judgement['verdict']} — {judgement['why']}\n")
 
     print("=" * 78)
