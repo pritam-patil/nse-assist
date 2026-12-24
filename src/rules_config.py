@@ -77,9 +77,11 @@ MAX_ABS_DAILY_RETURN = 0.20              # a 20% day is news; wait for it to set
 # run that produced it, and a number in a config file loses its provenance the
 # moment nobody remembers where it came from.
 #
-# All three are negative, which is the finding rather than a placeholder: no rule
-# was profitable out-of-sample in a majority of windows, so all three are disabled
-# below and the system proposes nothing.
+# All four are negative, which is the finding rather than a placeholder: no rule
+# was profitable out-of-sample in a majority of windows, so all four are disabled
+# below and the system proposes nothing. momentum_trend_filtered was the
+# pre-registered follow-up (docs/trend-filter-test-plan.md) and did worse than the
+# rule it filtered.
 #
 # The earlier full-sample values were systematically rosy for the reason every
 # in-sample number is — these rules were written while looking at this same
@@ -88,11 +90,14 @@ MAX_ABS_DAILY_RETURN = 0.20              # a 20% day is news; wait for it to set
 # the past, not how well it predicts. oversold_reversion read +121 full-sample and
 # -670 out-of-sample, which is the whole argument in one line.
 #
-# Source: --stage walkforward, 5 folds, in-sample tuning judged out-of-sample,
-# 2023-07-13 to 2026-07-31, 99 symbols, net of costs and slippage.
+# Source: --stage walkforward, 4 folds, in-sample tuning judged out-of-sample,
+# 2023-07-12 to 2026-07-31, 99 symbols, net of costs and slippage. Last applied
+# 2026-12-24 at code 054411b on a DB copy truncated to 2026-07-31; the three
+# original rules reproduced their earlier numbers exactly.
 RULE_EXPECTANCY_BASIS = "out-of-sample walk-forward"
 RULE_EXPECTANCY = {
     "momentum_continuation": -257.2,
+    "momentum_trend_filtered": -285.7,
     "oversold_reversion": -669.9,
     "volume_breakout": -662.2,
 }
@@ -104,21 +109,31 @@ RULE_EXPECTANCY = {
 #
 # Set by --stage walkforward --apply from out-of-sample verdicts. Left all-True
 # until a walk-forward run has actually judged them.
+#
+# Every rule must be listed, never omitted: signals.py treats a missing rule as
+# ENABLED. (This note lives above the dict because --apply rewrites its body.)
 RULE_ENABLED = {
-    "momentum_continuation": True,   # PIPELINE TEST — see below. Not a strategy view.
+    "momentum_continuation": False,
+    "momentum_trend_filtered": False,
     "oversold_reversion": False,
     "volume_breakout": False,
-    # Explicit, not omitted: a rule missing here defaults to ENABLED in signals.py.
-    # Judged by walk-forward first — see docs/trend-filter-test-plan.md.
-    "momentum_trend_filtered": False,
 }
 
 # --- the pipeline test --------------------------------------------------------
 #
 # ══════════════════════════════════════════════════════════════════════════════
-#  momentum_continuation IS ENABLED AND IT IS KNOWN TO LOSE MONEY.
-#  This is a systems test. It is not a view that the rule works.
+#  ENDED 2026-12-24. momentum_continuation ran on paper as a systems test from
+#  2026-08-02 and is now disabled. The record below is kept as written.
 # ══════════════════════════════════════════════════════════════════════════════
+#
+# HOW IT ENDED. The gate returned FAIL as predicted (55 closed trades, -7,743
+# against a NIFTY that did +4,627 over the same days), having had a full sample
+# since 2026-11-06. As a systems test it paid for itself: it surfaced the
+# session-dating, brief-dedupe, notify and benchmark bugs fixed in #21 and a live
+# same-symbol re-entry the backtest does not allow, still open. The sentiment layer
+# could not be judged — the rule produced almost no negative-sentiment trades.
+# The pre-registered trend filter was the last momentum idea, and it failed too.
+# PIPELINE_TEST_RULES stays as the roster of record; RULE_ENABLED is what ended it.
 #
 # Walk-forward judged it DISABLE: -257 per trade over 274 out-of-sample trades,
 # positive in 0 of 3 windows, -56.4% against an index that did -1.1%. Its
@@ -189,6 +204,7 @@ PIPELINE_TEST_NOTE = (
 RULE_BACKTEST_HIT_RATE_BASIS = "out-of-sample walk-forward"
 RULE_BACKTEST_HIT_RATE = {
     "momentum_continuation": 0.3212,
+    "momentum_trend_filtered": 0.2995,
     "oversold_reversion": 0.3143,
     "volume_breakout": 0.2159,
 }
