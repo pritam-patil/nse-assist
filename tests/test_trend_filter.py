@@ -103,6 +103,13 @@ class WiringTestCase(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "brand_new_rule"):
                 rules_config.assert_consistent()
 
+    def test_doctors_rule_check_names_a_rule_that_has_no_enabled_flag(self):
+        # signals.py runs an unlisted rule, so a forgotten flag goes live unjudged.
+        with mock.patch.dict(signals.RULES, {"brand_new_rule": lambda f: None}), \
+                mock.patch.dict(rules_config.RULE_EXPECTANCY, {"brand_new_rule": 0.0}):
+            with self.assertRaisesRegex(RuntimeError, "RULE_ENABLED.*brand_new_rule"):
+                rules_config.assert_consistent()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -347,9 +347,10 @@ def assert_consistent():
             f"reward:risk is {TARGET_ATR_MULTIPLE / STOP_ATR_MULTIPLE:.2f} — a target "
             f"nearer than the stop needs a win rate above 50% just to break even"
         )
-    missing = set(RULE_EXPECTANCY) ^ set(signals.RULES)
-    if missing:
-        raise RuntimeError(f"RULE_EXPECTANCY does not cover exactly the rules: {sorted(missing)}")
+    for name, table in (("RULE_EXPECTANCY", RULE_EXPECTANCY), ("RULE_ENABLED", RULE_ENABLED)):
+        missing = set(table) ^ set(signals.RULES)
+        if missing:
+            raise RuntimeError(f"{name} does not cover exactly the rules: {sorted(missing)}")
     if not 0 < REVERSION_MAX_RSI < 50:
         raise RuntimeError("reversion_max_rsi outside a sane oversold band")
     return (
