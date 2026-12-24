@@ -27,7 +27,7 @@ ACCESS QUIRKS, MEASURED 2026-08-09 FROM HERE
     then LOOKS like a 200 with binary garbage. API calls therefore send
     Accept-Encoding: gzip, deflate explicitly.
   * An unprimed session gets 200 with an EMPTY body, not an error status.
-    The probe treats an empty body as a failure and retries once.
+    The probe treats an empty body as a failure and retries, with backoff.
 
 The output is a table — symbol, ex-date, record date, amount, estimated yield
 (amount over the latest cached close), liquidity flag (terciles of 60-session
@@ -39,6 +39,7 @@ verdict in RESULTS.md says it is not.
 
 import argparse
 import re
+import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -87,17 +88,34 @@ def parse_nse_date(text):
 def nse_session():
     session = requests.Session()
     session.headers.update(BROWSER_HEADERS)
-    session.get(PRIME_URL, timeout=config.REQUEST_TIMEOUT_SECONDS)
+    try:
+        session.get(PRIME_URL, timeout=config.REQUEST_TIMEOUT_SECONDS)
+    except requests.RequestException:
+        # Not fatal, as in ingest.nse_session(): the API call that follows fails
+        # with its own clear error if the cookies mattered. Raising here turned a
+        # slow prime into a traceback — 4 of 8 notify failures, Oct–Dec 2026.
+        pass
     return session
 
 
+# The same ladder ingest.fetch_bhavcopy uses: three tries, 2s then 4s apart.
+PROBE_ATTEMPTS = 3
+PROBE_BACKOFF_SECONDS = 2.0
+
+
 def probe(session, name, url, params, referer):
-    """{name, status, rows, error}. Empty-body 200s count as failures and get
-    one retry — that is NSE's way of saying the cookies did not take."""
+    """{name, status, rows, error}, after up to PROBE_ATTEMPTS tries with backoff.
+
+    An empty-body 200 means the cookies did not take. A 403 is bot detection
+    having a bad minute with this runner — 4 of 166 notify runs Oct–Dec 2026,
+    each fine on the next run — so it gets a freshly primed session first.
+    """
     headers = {"Accept": "application/json", "Accept-Encoding": "gzip, deflate",
                "Referer": referer}
     outcome = {"name": name, "status": None, "rows": None, "error": None}
-    for attempt in (1, 2):
+    for attempt in range(PROBE_ATTEMPTS):
+        if attempt:
+            time.sleep(PROBE_BACKOFF_SECONDS ** attempt)
         try:
             response = session.get(url, params=params, headers=headers,
                                    timeout=config.REQUEST_TIMEOUT_SECONDS)
@@ -105,6 +123,10 @@ def probe(session, name, url, params, referer):
             outcome["error"] = str(exc)
             continue
         outcome["status"] = response.status_code
+        if response.status_code == 403:
+            outcome["error"] = "HTTP 403"
+            session = nse_session()
+            continue
         if not response.ok or not response.text.strip():
             outcome["error"] = (f"HTTP {response.status_code}"
                                 if not response.ok else "empty body")
