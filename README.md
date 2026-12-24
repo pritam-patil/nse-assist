@@ -1049,7 +1049,7 @@ git add -f output/nse.db && git commit -m "state: seed fund history"
 ### The evening report says 0 signals
 
 Check whether that is "no rule fired" or "no rules enabled" — the message
-distinguishes them. All three rules are currently disabled, so it is the latter,
+distinguishes them. All four rules are currently disabled, so it is the latter,
 and nothing will fire tomorrow either.
 
 ---

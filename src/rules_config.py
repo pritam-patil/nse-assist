@@ -331,7 +331,7 @@ def as_dict():
 
 def assert_consistent():
     """Catches threshold edits that are individually plausible but jointly wrong."""
-    from src import features
+    from src import features, signals
 
     if BREAKOUT_LOOKBACK_DAYS != features.BREAKOUT_LOOKBACK:
         raise RuntimeError(
@@ -347,7 +347,7 @@ def assert_consistent():
             f"reward:risk is {TARGET_ATR_MULTIPLE / STOP_ATR_MULTIPLE:.2f} — a target "
             f"nearer than the stop needs a win rate above 50% just to break even"
         )
-    missing = set(RULE_EXPECTANCY) ^ {"momentum_continuation", "oversold_reversion", "volume_breakout"}
+    missing = set(RULE_EXPECTANCY) ^ set(signals.RULES)
     if missing:
         raise RuntimeError(f"RULE_EXPECTANCY does not cover exactly the rules: {sorted(missing)}")
     if not 0 < REVERSION_MAX_RSI < 50:

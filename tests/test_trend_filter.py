@@ -95,6 +95,14 @@ class WiringTestCase(unittest.TestCase):
             conn.close()
             os.unlink(path)
 
+    def test_doctors_rule_check_passes_on_the_committed_config(self):
+        rules_config.assert_consistent()
+
+    def test_doctors_rule_check_names_a_rule_that_has_no_expectancy(self):
+        with mock.patch.dict(signals.RULES, {"brand_new_rule": lambda f: None}):
+            with self.assertRaisesRegex(RuntimeError, "brand_new_rule"):
+                rules_config.assert_consistent()
+
 
 if __name__ == "__main__":
     unittest.main()
