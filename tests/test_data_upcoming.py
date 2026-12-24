@@ -41,7 +41,10 @@ class FakeSession:
 
     def get(self, *args, **kwargs):
         self.calls += 1
-        return self.responses.pop(0)
+        item = self.responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
 
 
 class AmountTests(unittest.TestCase):
@@ -68,6 +71,11 @@ class AmountTests(unittest.TestCase):
 
 
 class ProbeTests(unittest.TestCase):
+    def setUp(self):
+        sleep = mock.patch.object(upcoming.time, "sleep")
+        self.sleep = sleep.start()
+        self.addCleanup(sleep.stop)
+
     def test_an_empty_body_200_retries_and_can_recover(self):
         session = FakeSession([
             FakeResponse(status=200, text="   "),
@@ -78,11 +86,46 @@ class ProbeTests(unittest.TestCase):
         self.assertIsNone(outcome["error"])
         self.assertEqual(session.calls, 2)
 
-    def test_two_empty_bodies_are_a_failure_not_a_quiet_calendar(self):
-        session = FakeSession([FakeResponse(text=""), FakeResponse(text="")])
+    def test_empty_bodies_every_time_are_a_failure_not_a_quiet_calendar(self):
+        session = FakeSession([FakeResponse(text="")] * upcoming.PROBE_ATTEMPTS)
         outcome = upcoming.probe(session, "test", "http://x", {}, "http://r")
         self.assertIsNone(outcome["rows"])
         self.assertEqual(outcome["error"], "empty body")
+        self.assertEqual(session.calls, upcoming.PROBE_ATTEMPTS)
+
+    def test_a_403_gets_fresh_cookies_and_can_recover(self):
+        """Nov 24, Dec 3 (twice), Dec 19: one runner refused, the next run fine."""
+        refused = FakeSession([FakeResponse(status=403)])
+        fresh = FakeSession([FakeResponse(payload=[{"symbol": "X"}])])
+        with mock.patch.object(upcoming, "nse_session", return_value=fresh) as prime:
+            outcome = upcoming.probe(refused, "test", "http://x", {}, "http://r")
+        self.assertEqual(outcome["rows"], [{"symbol": "X"}])
+        self.assertIsNone(outcome["error"])
+        prime.assert_called_once()
+        self.sleep.assert_called_once_with(upcoming.PROBE_BACKOFF_SECONDS)
+
+    def test_a_403_that_persists_is_still_a_loud_failure(self):
+        """Retrying must not turn a real block into silence."""
+        with mock.patch.object(upcoming, "nse_session",
+                               side_effect=lambda: FakeSession([FakeResponse(status=403)])):
+            outcome = upcoming.probe(FakeSession([FakeResponse(status=403)]),
+                                     "test", "http://x", {}, "http://r")
+        self.assertIsNone(outcome["rows"])
+        self.assertEqual((outcome["status"], outcome["error"]), (403, "HTTP 403"))
+
+    def test_a_network_error_is_retried(self):
+        session = FakeSession([upcoming.requests.Timeout("read timed out"),
+                               FakeResponse(payload=[{"symbol": "X"}])])
+        outcome = upcoming.probe(session, "test", "http://x", {}, "http://r")
+        self.assertEqual(outcome["rows"], [{"symbol": "X"}])
+
+    def test_a_cookie_prime_that_times_out_is_not_fatal(self):
+        """Oct 1, Oct 9 (twice), Oct 31: the prime raised, and notify died with a
+        traceback before the probe ever ran."""
+        slow = FakeSession([upcoming.requests.Timeout("read timed out")])
+        slow.headers = {}
+        with mock.patch.object(upcoming.requests, "Session", return_value=slow):
+            self.assertIs(upcoming.nse_session(), slow)
 
     def test_a_data_wrapped_payload_is_unwrapped(self):
         session = FakeSession([FakeResponse(payload={"data": [{"symbol": "Y"}]})])
