@@ -30,6 +30,13 @@ MOMENTUM_MAX_DIST_FROM_52W_HIGH = 0.03   # within 3% of the 52-week high
 MOMENTUM_MIN_VOLUME_RATIO = 1.5          # vs the 20-day average
 MOMENTUM_REQUIRE_ABOVE_SMA = 50          # close must be above this SMA
 
+# --- rule 1b: momentum, only in an index uptrend ------------------------------
+# Rule 1 unchanged, taken only while the NIFTY 50 close is strictly above its
+# simple average over this many sessions. PRE-REGISTERED in
+# docs/trend-filter-test-plan.md before any result existed: one setting, never
+# swept. A 150 here after a failed 200 is the fitting that plan forbids.
+MOMENTUM_TREND_INDEX_SMA = 200
+
 # --- rule 2: oversold mean-reversion ------------------------------------------
 # Buying a dip, but only inside an uptrend — above the 200-day, so the position is
 # "this pulled back", not "this is falling".
@@ -101,6 +108,9 @@ RULE_ENABLED = {
     "momentum_continuation": True,   # PIPELINE TEST — see below. Not a strategy view.
     "oversold_reversion": False,
     "volume_breakout": False,
+    # Explicit, not omitted: a rule missing here defaults to ENABLED in signals.py.
+    # Judged by walk-forward first — see docs/trend-filter-test-plan.md.
+    "momentum_trend_filtered": False,
 }
 
 # --- the pipeline test --------------------------------------------------------

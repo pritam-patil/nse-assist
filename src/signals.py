@@ -46,6 +46,7 @@ SHORT = "short"
 STATUS_PROPOSED = "proposed"
 
 MOMENTUM = "momentum_continuation"
+MOMENTUM_TREND = "momentum_trend_filtered"
 REVERSION = "oversold_reversion"
 BREAKOUT = "volume_breakout"
 
@@ -67,6 +68,18 @@ def rule_momentum_continuation(f):
     if near_high and close > above and volume_ratio > rules_config.MOMENTUM_MIN_VOLUME_RATIO:
         return LONG
     return None
+
+
+def rule_momentum_trend_filtered(f):
+    """Momentum continuation, only while the index is in an uptrend.
+
+    Pre-registered in docs/trend-filter-test-plan.md. `index_trend_up` is attached
+    by the caller (propose / walkforward), not by features.compute(); a missing or
+    None reading is not an uptrend, so the rule fails closed.
+    """
+    if f.get("index_trend_up") is not True:
+        return None
+    return rule_momentum_continuation(f)
 
 
 def rule_oversold_reversion(f):
@@ -104,6 +117,7 @@ def rule_volume_breakout(f):
 
 RULES = {
     MOMENTUM: rule_momentum_continuation,
+    MOMENTUM_TREND: rule_momentum_trend_filtered,
     REVERSION: rule_oversold_reversion,
     BREAKOUT: rule_volume_breakout,
 }
@@ -382,9 +396,16 @@ def propose(conn, as_of=None, symbols=None):
     """Ranked, capped candidates as of a date. Pure read — writes nothing."""
     symbols = tuple(symbols or universe.UNIVERSE)
     frame = features.feature_frame(conn, as_of=as_of, symbols=symbols)
+    index_bars = features.load_bars(conn, features.INDEX_SYMBOL, as_of=as_of)
 
     candidates, excluded, unsizeable = [], [], []
     for row in frame.to_dict("records"):
+        # As of the row's own bar date, so the index can never run ahead of it.
+        # shortcut: the index is refreshed only when the gate/weekly/walkforward run,
+        # so live it can be days stale; refresh it in the evening chain before
+        # ever enabling momentum_trend_filtered.
+        row["index_trend_up"] = features.index_above_sma(
+            index_bars, row["date"], rules_config.MOMENTUM_TREND_INDEX_SMA)
         if has_discontinuity(row):
             excluded.append((row["symbol"], row.get("max_jump"), row.get("max_jump_date")))
             continue
