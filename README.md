@@ -337,7 +337,7 @@ the time.
 
 | Knob | Default | Changing it |
 |---|---|---|
-| `CAPITAL_PER_TRADE` | `25_000` | Notional per position. Lowering it shrinks the tradable universe — at ₹5,000 it removes 24 of 99 priced names and pins 20 more at one share. Raising it needs `MAX_TOTAL_CAPITAL` raised too. |
+| `CAPITAL_PER_TRADE` | `25_000` | Notional per position. Lowering it shrinks the tradable universe — at ₹5,000 it removes 32 of 99 priced names and pins 16 more at one share. Raising it needs `MAX_TOTAL_CAPITAL` raised too. |
 | `MAX_DAILY_LOSS` | `2_500` | Realised + open loss that ends the session. Must stay consistent with `RISK_PER_TRADE_FRACTION × MAX_OPEN_POSITIONS`, or `assert_coherent()` fails the doctor. |
 | `DAILY_PROFIT_TARGET` | `5_000` | Hit this and the day is over too. Giving back a good morning is the more expensive failure mode. |
 | `MAX_OPEN_POSITIONS` | `5` | Caps concurrent positions. Also caps how far a day's P&L can travel — a daily limit beyond its reach is a **disabled** limit, and the doctor fails on that. |
@@ -441,7 +441,7 @@ not let you do.
 
 ### `src/universe.py` — the tradable universe
 
-NIFTY 100 constituents as a committed tuple, snapshot **2026-08-02**. Fetching them
+NIFTY 100 constituents as a committed tuple, snapshot **2026-12-24**. Fetching them
 would mean an index reconstitution silently changing what last night's scan looked
 at. NSE reconstitutes semi-annually (March and September); diff against
 [niftyindices.com](https://www.niftyindices.com/indices/equity/broad-based-indices/nifty-100)
@@ -450,9 +450,13 @@ and update in a single commit.
 Symbols are NSE trading symbols — the same strings the bhavcopy uses. `ingest.py`
 appends the `.NS` suffix Yahoo needs; nothing else should.
 
-Three corrections came out of verifying the snapshot, and they are the kind that
-recur: `TATAMOTORS` demerged into `TMPV` and `TMCV` (both carried), United Spirits
-trades as `UNITDSPR` not `UNITDSPTS`, and `LTIM` no longer resolves at all.
+Ticker changes are the kind of surprise that recurs: `TATAMOTORS` demerged into
+`TMPV` and `TMCV` (both carried), `LTIM` trades as `LTM`, and `ICICIPRULI` became
+`ICICILIFE` on 2026-10-23, after which its bars stopped and nothing failed. An ISIN
+survives a rename, and the bhavcopy lists one beside every symbol.
+
+After a refresh, run `--stage backfill --force`: a new symbol has no history, and
+no rule can see it until it does.
 
 ### `src/holidays_2026.py` and `src/fund_watchlist.py`
 
@@ -965,7 +969,7 @@ else's raw ones, which the integrity check rightly fails as blended dates.
 Otherwise record the finding in `verify_data.KNOWN_DISCONTINUITIES` with an honest
 status. Entries default to `unreviewed` and say so in their note; an unverified
 guess recorded as a finding is worse than an open question, because it stops
-anyone looking again. Seven are listed as of 2026-08-02, **five still unverified**.
+anyone looking again. Six are listed as of 2026-12-24, **three still unverified**.
 
 `--stage verify-data` runs on the Sunday cron. Doctor gates the count; verify-data
 prints the gaps, bad rows and jumps themselves.
@@ -993,8 +997,8 @@ this was written. Confirm against niftyindices and edit `src/universe.py`.
 ### `doctor: sizing FAIL — over half the universe cannot be sized`
 
 `CAPITAL_PER_TRADE` is too low for the price distribution. One share is the
-smallest tradable unit. At ₹25,000 only BOSCHLTD and SHREECEM are excluded; at
-₹5,000, 24 names are.
+smallest tradable unit. At ₹25,000 only BAJAJHLDNG, POWERINDIA and SOLARINDS are
+excluded; at ₹5,000, 32 names are.
 
 ### `doctor: integrity FAIL — N price jump(s) at a source seam`
 
