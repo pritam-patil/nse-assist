@@ -541,6 +541,16 @@ class PipelineTestSurvivesWalkforwardTestCase(unittest.TestCase):
     deliberate edit.
     """
 
+    def setUp(self):
+        # The momentum test ended 2026-12-24 but the mechanism stays for the next
+        # one, so these switch the roster on rather than lean on the live config.
+        self._saved = rules_config.RULE_ENABLED.copy()
+        rules_config.RULE_ENABLED.update({r: True for r in rules_config.PIPELINE_TEST_RULES})
+
+    def tearDown(self):
+        rules_config.RULE_ENABLED.clear()
+        rules_config.RULE_ENABLED.update(self._saved)
+
     def _judgement(self, verdict):
         return {"verdict": verdict, "expectancy": -257.2,
                 "combined": {"hit_rate": 0.3212}}

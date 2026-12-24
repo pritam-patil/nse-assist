@@ -109,5 +109,45 @@ These are descriptive only, because the period was already seen:
 
 ## Result
 
-*Empty until the run. Fill in: source commit hash, both verdicts per arm, the
-per-fold table, and the outcome taken.*
+**FAIL. The momentum family is retired.** Run 2026-12-24.
+
+- **Code:** `054411b` (#24 merged). **Data:** `output/nse.db` at `8c898d6`, copied and
+  truncated to 2026-07-31 (2022-06-23 → 2026-07-31, 100,110 bars).
+- **Data checks on that copy:** `check_source_integrity` — no blended dates, no
+  phantom bars, no seam jumps; `unreviewed_jumps` — none.
+- **Control reproduced:** `momentum_continuation` came out DISABLE with the same
+  274 trades and −257 expectancy as the original verdict. The index comparison
+  read −0.8% (was −1.1%) after the benchmark refresh in #21; the verdict is
+  unchanged.
+
+Per fold, out of sample (scale 2.0, ratio 2.5 chosen in every judged fold, both arms):
+
+| in-sample window | control trades | control exp | control hit | filtered trades | filtered exp | filtered hit |
+|---|---|---|---|---|---|---|
+| 2023-07-12 → 2024-07-12 | 142 | −262 | 31.0% | 137 | −237 | 31.4% |
+| 2024-01-12 → 2025-01-12 | 41 | −188 | 36.6% | 26 | −128 | 34.6% |
+| 2024-07-12 → 2025-07-12 | no positive cell | | | no positive cell | | |
+| 2025-01-12 → 2026-01-12 | 91 | −281 | 31.9% | 34 | −601 | 20.6% |
+
+| criterion | `momentum_trend_filtered` | |
+|---|---|---|
+| ≥ 30 out-of-sample trades | 197 | ✅ |
+| positive in a majority of ALL folds | 0 of 4 (0 of 3 judged) | ❌ |
+| combined return beats NIFTY | −45.0% vs −7.8% | ❌ |
+| harness verdict | DISABLE | ❌ |
+
+Combined expectancy −285.7 per trade against the control's −257.2: the filter
+cut the trades by a quarter and made each one worse.
+
+**Reported, not judged:**
+
+- The filter was on for 564 of 753 sessions (75%), 2023-07-12 → 2026-07-31.
+- In the live paper record, trades whose signal date had the filter on lost
+  less (22 trades, −59 each) than those with it off (33 trades, −195 each). That
+  is the window that motivated the idea, which is why it was kept out of the
+  verdict; three years of history say the filter does not help.
+
+**Outcome taken:** `momentum_continuation` and `momentum_trend_filtered` both
+disabled, the momentum paper test ended, verdict numbers written by
+`--stage walkforward --apply`. No follow-up runs with other lengths, indices or
+trend definitions.

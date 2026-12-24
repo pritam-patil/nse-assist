@@ -411,6 +411,16 @@ class PipelineTestBannerTestCase(unittest.TestCase):
     distinguishes them.
     """
 
+    def setUp(self):
+        # The momentum test ended 2026-12-24 but the mechanism stays for the next
+        # one, so these switch the roster on rather than lean on the live config.
+        self._saved = rules_config.RULE_ENABLED.copy()
+        rules_config.RULE_ENABLED.update({r: True for r in rules_config.PIPELINE_TEST_RULES})
+
+    def tearDown(self):
+        rules_config.RULE_ENABLED.clear()
+        rules_config.RULE_ENABLED.update(self._saved)
+
     def test_the_banner_names_the_rule_and_the_date(self):
         banner = rules_config.pipeline_test_banner()
         self.assertIsNotNone(banner, "no pipeline test active — adjust this suite")

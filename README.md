@@ -43,17 +43,25 @@ this part is what the implementation is *for*.
 - **Not intraday.** It sees one bar per symbol per day: open, high, low, close,
   volume. It cannot know what happened inside a session, and where that ambiguity
   matters it resolves it against itself — see [Fill logic](#fill-logic-the-shared-contract).
-- **Not currently proposing anything.** All three rules are disabled. Walk-forward
+- **Not currently proposing anything.** All four rules are disabled. Walk-forward
   validation found none of them profitable out-of-sample in a majority of windows,
   so the honest output is silence. See [Rule status](#rule-status).
 
 ### Rule status
 
 ```
-momentum_continuation   DISABLED   OOS expectancy  -257.2 per trade
-oversold_reversion      DISABLED   OOS expectancy  -669.9 per trade
-volume_breakout         DISABLED   OOS expectancy  -662.2 per trade
+momentum_continuation     DISABLED   OOS expectancy  -257.2 per trade
+momentum_trend_filtered   DISABLED   OOS expectancy  -285.7 per trade
+oversold_reversion        DISABLED   OOS expectancy  -669.9 per trade
+volume_breakout           DISABLED   OOS expectancy  -662.2 per trade
 ```
+
+`momentum_continuation` also ran on paper from 2026-08-02 to 2026-12-24 as a
+systems test, never as a strategy view; the gate failed it as predicted. The
+pre-registered follow-up, the same rule taken only while NIFTY is above its 200-day
+average, did worse out-of-sample than the rule it filtered — see
+[docs/trend-filter-test-plan.md](docs/trend-filter-test-plan.md). The momentum
+family is retired.
 
 Zero of five walk-forward windows were positive; three of five folds could not find
 a profitable parameter cell even in-sample. `oversold_reversion` looked best on the
