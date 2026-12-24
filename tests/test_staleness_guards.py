@@ -15,23 +15,23 @@ The quieter the failure, the more it needs a clock. These are the clocks.
 """
 
 import unittest
-from datetime import date
+from datetime import date, datetime
 from unittest import mock
 
-from src import costs, holidays_2026 as calendar, news, universe, verify_data
+from src import costs, health, holidays_2026 as calendar, news, universe, verify_data
 
 
 class CalendarExpiryTestCase(unittest.TestCase):
     def test_silent_while_there_is_time(self):
-        self.assertIsNone(calendar.expiry_warning(date(2026, 8, 2)))
+        self.assertIsNone(calendar.expiry_warning(date(2027, 8, 2)))
 
     def test_warns_inside_the_notice_window(self):
-        warning = calendar.expiry_warning(date(2026, 12, 1))
+        warning = calendar.expiry_warning(date(2027, 12, 1))
         self.assertIn("expires in", warning)
-        self.assertIn("2027", warning)
+        self.assertIn("2028", warning)
 
     def test_says_expired_once_past(self):
-        warning = calendar.expiry_warning(date(2027, 1, 15))
+        warning = calendar.expiry_warning(date(2028, 1, 15))
         self.assertIn("EXPIRED", warning)
         self.assertIn("every run is failing", warning)
 
@@ -42,6 +42,25 @@ class CalendarExpiryTestCase(unittest.TestCase):
             days=calendar.EXPIRY_WARNING_DAYS)
         self.assertLessEqual(first_warning.month, 12)
         self.assertGreaterEqual(calendar.EXPIRY_WARNING_DAYS, 30)
+
+    def test_the_committed_calendar_is_consistent(self):
+        calendar.assert_consistent()
+
+    def test_2027_classifies_and_2028_still_raises(self):
+        self.assertTrue(calendar.is_trading_day(date(2027, 1, 25)))
+        self.assertFalse(calendar.is_trading_day(date(2027, 1, 26)))
+        with self.assertRaises(RuntimeError):
+            calendar.is_trading_day(date(2028, 1, 3))
+
+    def test_january_runs_can_still_see_december(self):
+        """2027-01-01 is a Friday session. Its morning run expects 2026-12-31, which
+        a calendar holding only 2027 could not answer."""
+        self.assertEqual(
+            calendar.trading_days_between(date(2026, 12, 24), date(2027, 1, 4)),
+            [date(2026, 12, 24), date(2026, 12, 28), date(2026, 12, 29), date(2026, 12, 30),
+             date(2026, 12, 31), date(2027, 1, 1), date(2027, 1, 4)])
+        self.assertEqual(health.expected_session(datetime(2027, 1, 1, 8, 45)), "2026-12-31")
+        self.assertEqual(health.sessions_between("2026-12-31", "2027-01-04"), 2)
 
 
 class UniverseSnapshotTestCase(unittest.TestCase):

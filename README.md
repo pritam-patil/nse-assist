@@ -460,7 +460,7 @@ no rule can see it until it does.
 
 ### `src/holidays_2026.py` and `src/fund_watchlist.py`
 
-The NSE trading calendar covers 2026 only and **raises** outside that year rather
+The NSE trading calendar covers 2026 and 2027 and **raises** outside them rather
 than defaulting to "open" — a guess about whether the exchange was open is worse
 than a refusal. The fund watchlist is four Direct/Growth placeholder schemes;
 replace them with what you hold.
@@ -935,14 +935,16 @@ python main.py --stage verify-data
 
 ### `doctor: calendar FAIL — calendar EXPIRED N day(s) ago`
 
-The holiday file covers one year and `assert_covers()` raises outside it, so from
-1 January every scheduled run fails and alerts until it is replaced. Doctor and
+The holiday file covers 2026 and 2027 and `assert_covers()` raises outside them, so
+from 1 January 2028 every scheduled run fails and alerts until it is extended. Doctor and
 every scheduled message start warning 60 days out — NSE publishes the next year's
 calendar in December, so the first warning lands after publication with two months
 to act.
 
-Replace `src/holidays_2026.py` with the list from
-`https://www.nseindia.com/api/holiday-master?type=trading`, update `YEAR`, and run
+Add the new year's dates to `src/holidays_2026.py`, set `LAST_YEAR`, and keep the old
+year: early-January runs still ask about December. The list is at
+`https://www.nseindia.com/api/holiday-master?type=trading`, or in NSE's yearly "Trading
+holidays" circular (capital market segment), which can appear first. Then run
 `--stage doctor`.
 
 ### `doctor: discontinuity FAIL — N unreviewed discontinuity(ies)`
