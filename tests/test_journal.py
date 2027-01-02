@@ -12,8 +12,9 @@ used to hold positions for 20 sessions against the backtest's 10.
 import os
 import tempfile
 import unittest
+from unittest import mock
 
-from src import backtest, journal
+from src import backtest, corporate_actions, journal
 from src.db import get_connection, get_state, init_db, set_state
 
 SYMBOL = "TESTCO"
@@ -41,6 +42,10 @@ class LedgerTestCase(unittest.TestCase):
         os.close(handle)
         self.conn = get_connection(self.path)
         init_db(self.conn)
+        # No test here may reach NSE.
+        patcher = mock.patch.object(corporate_actions, "fetch", return_value=set())
+        self.fetch = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def tearDown(self):
         self.conn.close()
@@ -207,6 +212,99 @@ class LedgerTestCase(unittest.TestCase):
             self.conn.execute(
                 "INSERT INTO paper_trades (signal_id, entry_date, entry_price, status) "
                 "VALUES (?,?,?,?)", (signal_id, "2026-01-02", 100.0, journal.TRADE_OPEN))
+
+    # --- splits and bonuses ---
+
+    BONUS = {(SYMBOL, "2026-01-05", "Bonus 1:1")}
+
+    def _held_through_a_bonus(self, last=(51.0, 51.5, 50.0, 51.0)):
+        """Signal on the 1st, filled at 100 on the 2nd, halved by a 1:1 bonus on the 5th."""
+        self._prices([
+            bar("2026-01-01", 100.0, 101.0, 99.0, 100.0),
+            bar("2026-01-02", 100.0, 102.0, 99.0, 101.0),
+            bar("2026-01-05", *last),
+        ])
+        self._signal("2026-01-01")
+        self._watermark("2026-01-01")
+
+    def _trade(self):
+        return self.conn.execute("SELECT * FROM paper_trades").fetchone()
+
+    def test_a_bonus_is_not_a_stop_out(self):
+        self._held_through_a_bonus()
+        self.fetch.return_value = self.BONUS
+        journal.catch_up(self.conn, symbols=(SYMBOL,))
+        self.assertEqual(self._trade()["status"], "open")
+
+    def test_an_exit_after_a_bonus_books_the_real_pnl(self):
+        """Target 110 is 55 after the bonus. 10 shares became 20, so +100 either way."""
+        self._held_through_a_bonus(last=(51.0, 56.0, 50.0, 55.5))
+        self.fetch.return_value = self.BONUS
+        journal.catch_up(self.conn, symbols=(SYMBOL,))
+        trade = self._trade()
+        self.assertEqual(trade["exit_reason"], "target")
+        self.assertEqual(trade["gross_pnl"], 100.0)
+
+    def test_a_proposal_fills_across_a_bonus(self):
+        self._prices([
+            bar("2026-01-02", 100.0, 101.0, 99.0, 100.0),
+            bar("2026-01-05", 50.5, 51.0, 50.0, 50.5),
+        ])
+        self._signal("2026-01-02")
+        self._watermark("2026-01-02")
+        self.fetch.return_value = self.BONUS
+        journal.catch_up(self.conn, symbols=(SYMBOL,))
+        self.assertEqual(self._trade()["entry_price"], 101.0)
+
+    def test_a_split_sized_gap_is_not_walked_while_nse_is_unreachable(self):
+        self._held_through_a_bonus()
+        self.fetch.side_effect = RuntimeError("NSE down")
+        with self.assertRaisesRegex(RuntimeError, "TESTCO 2026-01-05 -50%"):
+            journal.catch_up(self.conn, symbols=(SYMBOL,))
+        self.assertEqual(get_state(self.conn, journal.SESSION_KEY), "2026-01-01")
+
+        self.fetch.side_effect, self.fetch.return_value = None, self.BONUS
+        journal.catch_up(self.conn, symbols=(SYMBOL,))
+        self.assertEqual(self._trade()["status"], "open")
+
+    def test_an_ordinary_session_is_walked_while_nse_is_unreachable(self):
+        self._held_through_a_bonus(last=(100.0, 101.0, 94.0, 95.0))
+        self.fetch.side_effect = RuntimeError("NSE down")
+        journal.catch_up(self.conn, symbols=(SYMBOL,))
+        self.assertEqual(self._trade()["exit_reason"], "stop")
+
+    def test_a_stored_bonus_survives_a_later_failed_fetch(self):
+        self._held_through_a_bonus()
+        self.fetch.return_value = self.BONUS
+        journal.catch_up(self.conn, symbols=(SYMBOL,))
+        self._prices([bar("2026-01-06", 51.0, 51.5, 50.0, 51.0)])
+        self.fetch.side_effect = RuntimeError("NSE down")
+        journal.catch_up(self.conn, symbols=(SYMBOL,))
+        self.assertEqual(self._trade()["status"], "open")
+
+    def test_a_split_and_a_bonus_on_one_day_multiply(self):
+        """BOSCHLTD, 2026-12-23."""
+        self.fetch.return_value = {
+            (SYMBOL, "2026-12-23", "Bonus 3:1"),
+            (SYMBOL, "2026-12-23", "Face Value Split (Sub-Division) - From Rs 10/- Per Share "
+                                   "To Rs 2/- Per Share")}
+        corporate_actions.refresh(self.conn, {SYMBOL}, "2026-12-22", "2026-12-23")
+        between = corporate_actions.factor_between
+        self.assertEqual(between(self.conn, SYMBOL, "2026-12-22", "2026-12-23"), 20.0)
+        self.assertEqual(between(self.conn, SYMBOL, "2026-12-23", "2026-12-24"), 1.0)
+
+    def test_factors_are_read_from_nses_wording(self):
+        for subject, factor in (
+            ("Bonus 1:2", 1.5),
+            ("Face Value Split (Sub-Division) - From Rs 5/- Per Share To Re 1/- Per Share", 5.0),
+            ("Face Value Split (Sub-Division) - From Rs10/- Per Share To Rs 2/- Per Share", 5.0),
+            ("Consolidation Of Equity Shares From Re 1 Per Share To Rs 10 Per Share", 0.1),
+            ("Scheme Of Arrangement - Bonus Ncrps 4:1", None),
+            ("Demerger", None),
+            ("Dividend - Rs 5 Per Share", None),
+        ):
+            with self.subTest(subject):
+                self.assertEqual(corporate_actions.parse_factor(subject), factor)
 
     # --- sessions, not the clock ---
 

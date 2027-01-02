@@ -103,7 +103,7 @@ flowchart TD
     reports["<b>deliver</b> 19:30 · <b>brief</b> 08:45<br/><b>weekly</b> Sun 19:30 · <b>poll</b> /whatif"] <--> TG["Telegram Bot API"]
 ```
 
-All seven tables — `prices`, `signals`, `paper_trades`, `fund_navs`,
+All tables — `prices`, `signals`, `paper_trades`, `corporate_actions`, `fund_navs`,
 `fund_metrics`, `runs`, `app_state` — live in one SQLite file, `output/nse.db`,
 which is **committed** after every scheduled run. That is what lets an ephemeral
 GitHub runner inherit price history, open positions and the Telegram update offset
@@ -771,6 +771,19 @@ per side. **₹96 on a ₹25,000 delivery round trip: 0.39% before an edge exist
 Re-running the evening chain finds the row already there and does nothing. A Python
 guard would be enough right up until the run that races or the code path that skips
 it.
+
+### 10. A split or bonus does not touch a trade's levels
+
+Stop, target and size are fixed on the signal date, and bars are raw, so a 1:1 bonus
+would read as a stop-out. The journal stage reads NSE's corporate-actions feed for
+the symbols it holds or is about to enter, stores the factors in `corporate_actions`,
+and scales each later bar back up to the signal's terms. The recorded exit price is
+therefore in pre-split terms too, and P&L needs no adjustment.
+
+If NSE does not answer, the session is walked as usual unless a symbol opened 8% or
+more from its previous close. Then the stage fails and the next run retries it.
+**Demergers are not handled:** NSE states no ratio. The stage prints `NOT HANDLED`,
+and the trade needs checking by hand.
 
 ---
 

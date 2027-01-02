@@ -30,11 +30,17 @@ The evening chain gets re-run — a retried workflow, a manual invocation after 
 — and must not open a position twice or book a P&L twice. A UNIQUE index on
 signal_id enforces one trade per signal in the database rather than in a guard that
 can be raced, and only rows with status='open' are ever walked.
+
+SPLITS AND BONUSES
+
+A trade stays in its signal date's terms for life. _bar_on() scales each later bar up
+by the splits since then, so stop, target, entry, size and the recorded exit price
+all share one basis and P&L needs no special case.
 """
 
 from datetime import date
 
-from src import backtest, costs, health, ledger, risk_config, universe
+from src import backtest, corporate_actions, costs, health, ledger, risk_config, universe
 from src.db import get_connection, get_state, init_db, set_state
 from src.runlog import today
 
@@ -49,6 +55,10 @@ TRADE_CLOSED = "closed"
 # Imported, not restated. See the module docstring.
 MAX_HOLD_BARS = backtest.MAX_HOLD_BARS
 
+# An open this far from the previous close could be a corporate action. Just inside the
+# smallest usual one, a 1:10 bonus (-9.1%).
+SUSPICIOUS_GAP = 0.08
+
 
 # --- reading ------------------------------------------------------------------
 
@@ -56,7 +66,7 @@ MAX_HOLD_BARS = backtest.MAX_HOLD_BARS
 def open_trades(conn):
     rows = conn.execute(
         """SELECT t.id, t.signal_id, t.entry_date, t.entry_price,
-                  s.symbol, s.rule, s.direction, s.stop, s.target, s.size
+                  s.date AS signal_date, s.symbol, s.rule, s.direction, s.stop, s.target, s.size
            FROM paper_trades t JOIN signals s ON s.id = t.signal_id
            WHERE t.status = ? ORDER BY t.entry_date, s.symbol""",
         (TRADE_OPEN,),
@@ -68,12 +78,18 @@ def open_trades(conn):
 open_positions = open_trades
 
 
-def _bar_on(conn, symbol, day):
+def _bar_on(conn, symbol, day, signal_date):
+    """The day's bar in the terms the signal was written in. See the module docstring."""
+    # shortcut: assumes the bar is raw, wrong if a backfill re-adjusts a session before
+    # the ledger walks it. Compare prices.source if the ledger ever runs that far behind.
     row = conn.execute(
         "SELECT date, open, high, low, close FROM prices WHERE symbol = ? AND date = ?",
         (symbol, day),
     ).fetchone()
-    return dict(row) if row else None
+    if not row:
+        return None
+    factor = corporate_actions.factor_between(conn, symbol, signal_date, day)
+    return {k: v * factor if k != "date" and v else v for k, v in dict(row).items()}
 
 
 def _sessions_between(conn, symbol, start, through):
@@ -137,7 +153,7 @@ def fill_proposed(conn, day=None, dry_run=False):
         if signal["date"] >= day:
             continue  # written this evening; it fills tomorrow, not tonight
 
-        bar = _bar_on(conn, signal["symbol"], day)
+        bar = _bar_on(conn, signal["symbol"], day, signal["date"])
         if not bar or not bar["open"]:
             continue  # no session for this symbol today, so the proposal waits
 
@@ -188,7 +204,7 @@ def walk_open(conn, day=None, dry_run=False):
     closed, still_open = [], []
 
     for trade in open_trades(conn):
-        bar = _bar_on(conn, trade["symbol"], day)
+        bar = _bar_on(conn, trade["symbol"], day, trade["signal_date"])
         if not bar:
             still_open.append(trade)
             continue
@@ -306,6 +322,49 @@ def pending_sessions(conn, symbols=None):
     ]
 
 
+def _suspicious_gaps(conn, symbols, days):
+    """Opens far from the previous close that no stored action explains."""
+    gaps = []
+    for symbol in sorted(symbols):
+        for day in days:
+            row = conn.execute(
+                "SELECT t.open, p.close, p.date FROM prices t JOIN prices p ON p.symbol = t.symbol "
+                "AND p.date = (SELECT MAX(date) FROM prices WHERE symbol = t.symbol AND date < t.date) "
+                "WHERE t.symbol = ? AND t.date = ?", (symbol, day)).fetchone()
+            if not row or not row["open"] or not row["close"]:
+                continue
+            factor = corporate_actions.factor_between(conn, symbol, row["date"], day)
+            change = row["open"] * factor / row["close"] - 1
+            if abs(change) >= SUSPICIOUS_GAP:
+                gaps.append(f"{symbol} {day} {change:+.0%}")
+    return gaps
+
+
+def refresh_actions(conn, days):
+    """Fetch splits and bonuses for every symbol held or waiting to be entered.
+
+    When NSE will not answer, an ordinary session is walked anyway. One with a
+    split-sized gap is not: raising leaves the watermark where it is, so the next run
+    walks it, whereas a false stop-out would be booked for good.
+    """
+    active = conn.execute(
+        "SELECT s.symbol, MIN(s.date) AS since FROM signals s "
+        "LEFT JOIN paper_trades t ON t.signal_id = s.id "
+        "WHERE t.status = ? OR s.status = ? GROUP BY s.symbol",
+        (TRADE_OPEN, STATUS_PROPOSED)).fetchall()
+    if not active or not days:
+        return
+    symbols = {row["symbol"] for row in active}
+    try:
+        corporate_actions.refresh(conn, symbols, min(row["since"] for row in active), days[-1])
+    except Exception as exc:
+        gaps = _suspicious_gaps(conn, symbols, days)
+        if gaps:
+            raise RuntimeError(f"{exc}. Not walking the ledger: {', '.join(gaps)} could be a "
+                               "split or bonus. The next run retries this session") from exc
+        print(f"[journal] {exc}; no split-sized gap in the book, walking on")
+
+
 def walk_session(conn, day, dry_run=False):
     """One session's ledger work: exits on its bar, fills at its open, then the
     entry-day walk. Returns (closed, filled)."""
@@ -344,6 +403,7 @@ def walk_session(conn, day, dry_run=False):
 def catch_up(conn, symbols=None, dry_run=False):
     """Walk every pending session in order. Returns (sessions, closed, filled)."""
     days = pending_sessions(conn, symbols)
+    refresh_actions(conn, days)
     if len(days) > 1:
         print(f"[journal] catching up {len(days)} session(s): {days[0]} to {days[-1]}")
     closed, filled = [], []
@@ -363,6 +423,7 @@ def run(dry_run=False, date=None, **kwargs):
 
         if date:
             days = [date]
+            refresh_actions(conn, days)
             closed, filled = walk_session(conn, date, dry_run=dry_run)
         else:
             days, closed, filled = catch_up(conn, dry_run=dry_run)
